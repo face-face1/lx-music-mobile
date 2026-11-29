@@ -97,53 +97,65 @@ let downloadJobId = null
 const noop = (total, download) => {}
 let apkSavePath
 
-const getReleaseAssetUrl = async(version, abi) => {
-  try {
-    const info = await request(`https://api.github.com/repos/${UPDATE_REPO}/releases/tags/v${version}`)
-    const assets = Array.isArray(info.assets) ? info.assets : []
-    const apkAssets = assets.filter(asset => typeof asset?.name == 'string' && asset.name.endsWith('.apk'))
-    const asset = apkAssets.find(asset => asset.name.endsWith(`-${abi}.apk`)) ??
-      apkAssets.find(asset => asset.name.includes('universal')) ??
-      apkAssets[0]
-    return asset?.browser_download_url ?? null
-  } catch {
-    return null
-  }
-}
-
-export const downloadNewVersion = async(version, onDownload = noop) => {
-  const abi = await getTargetAbi()
-  // 优先从 release 附件里匹配对应架构的 APK，兼容自定义命名
-  const url = await getReleaseAssetUrl(version, abi) ??
-    `https://github.com/${UPDATE_REPO}/releases/download/v${version}/${UPDATE_APP_NAME}-v${version}-${abi}.apk`
-  let savePath = temporaryDirectoryPath + '/lx-music-mobile.apk'
-
-  if (downloadJobId) stopDownload(downloadJobId)
-
+// RNFS 在 404/异常页面时也会 resolve，需要手动校验状态码与文件大小
+const tryDownload = (url, savePath, onDownload) => new Promise((resolve, reject) => {
+  let statusCode = 0
   const { jobId, promise } = downloadFile(url, savePath, {
     progressInterval: 500,
-    connectionTimeout: 20000,
+    connectionTimeout: 15000,
     readTimeout: 30000,
-    begin({ statusCode, contentLength }) {
-      onDownload(contentLength, 0)
-      // switch (statusCode) {
-      //   case 200:
-      //   case 206:
-      //     break
-      //   default:
-      //     onDownload(null, contentLength, 0)
-      //     break
-      // }
+    begin({ statusCode: code, contentLength }) {
+      statusCode = code
+      if (code == 200 || code == 206) onDownload(contentLength, 0)
     },
     progress({ contentLength, bytesWritten }) {
       onDownload(contentLength, bytesWritten)
     },
   })
   downloadJobId = jobId
-  return promise.then(() => {
-    apkSavePath = savePath
-    return updateApp()
-  })
+  promise.then((res) => {
+    const code = res?.statusCode ?? statusCode
+    if (code && code != 200 && code != 206) {
+      reject(new Error(`download failed: ${code}`))
+      return
+    }
+    if (!(res?.bytesWritten > 1024 * 1024)) {
+      reject(new Error('download failed: file too small'))
+      return
+    }
+    resolve()
+  }).catch(reject)
+})
+
+const buildDownloadUrls = (version, abi) => {
+  const names = [
+    `${UPDATE_APP_NAME}-fork-v${version}-${abi}.apk`,
+    `${UPDATE_APP_NAME}-v${version}-${abi}.apk`,
+  ]
+  const urls = names.map(name => `https://github.com/${UPDATE_REPO}/releases/download/v${version}/${name}`)
+  // GitHub 下载在国内可能被阻断，追加加速镜像
+  for (const mirror of ['https://ghfast.top/', 'https://gh-proxy.com/']) {
+    for (const url of [...urls]) urls.push(mirror + url)
+  }
+  return urls
+}
+
+export const downloadNewVersion = async(version, onDownload = noop) => {
+  const abi = await getTargetAbi()
+  const savePath = temporaryDirectoryPath + '/lx-music-mobile.apk'
+  if (downloadJobId) stopDownload(downloadJobId)
+
+  let lastErr
+  for (const url of buildDownloadUrls(version, abi)) {
+    try {
+      await tryDownload(url, savePath, onDownload)
+      apkSavePath = savePath
+      return updateApp()
+    } catch (err) {
+      lastErr = err
+    }
+  }
+  throw lastErr
 }
 
 export const updateApp = async() => {
