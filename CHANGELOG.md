@@ -6,6 +6,44 @@ Project versioning adheres to [Semantic Versioning](http://semver.org/).
 Commit convention is based on [Conventional Commits](http://conventionalcommits.org).
 Change log format is based on [Keep a Changelog](http://keepachangelog.com/).
 
+## [1.9.5](https://github.com/face-face1/lx-music-mobile/compare/v1.9.4...v1.9.5) - 2026-12-12
+
+### 变更
+
+- 合并官方 v1.9.3、v1.9.4 更新
+
+### 修复
+
+- 修复应用内更新下载一直失败的问题：增加状态码/文件大小校验，并支持国内加速镜像兜底下载
+
+## [1.9.4](https://github.com/lyswhut/lx-music-mobile/compare/v1.9.3...v1.9.4) - 2026-11-29
+
+### 修复
+
+- 修复音频卸载功能在启动程序后置为关闭的问题（#1225）
+
+## [1.9.3](https://github.com/lyswhut/lx-music-mobile/compare/v1.9.2...v1.9.3) - 2026-11-28
+
+### 修复
+
+- 修复某些歌词时间标签解析错误的问题
+
+### 变更
+
+- 由于音频卸载功能在某些设备上遇到问题，该版本开始将禁用音频卸载，若它在你的设备上没有遇到播放问题，可以再次手动启用
+- 修复 wy 歌单无法加载的问题
+
+## [1.9.2](https://github.com/lyswhut/lx-music-mobile/compare/v1.9.1...v1.9.2) - 2026-10-30
+
+### 修复
+
+- 修复无法打开 kg 歌单的问题
+- 修复打开某些 kg 歌单时歌曲丢失的问题
+
+### 变更
+
+- 默认禁用音频卸载
+
 ## [1.9.1](https://github.com/lyswhut/lx-music-mobile/compare/v1.9.0...v1.9.1) - 2026-09-19
 
 ### 优化
