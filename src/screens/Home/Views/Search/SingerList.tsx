@@ -29,19 +29,41 @@ const getItemLayout: FlatListProps<SingerItem>['getItemLayout'] = (data, index) 
   index,
 })
 
+// 各音源返回的多歌手分隔符并不统一：kw 原始为 "&"（formatSinger 转成 "、"），
+// kg / tx / wy / mg 的 formatSingerName 默认用 "、" 拼接，另有 "feat." / "ft." 写法，
+// 因此不能只按 "/" 拆分，否则 "林俊杰、G.E.M.邓紫棋" 会被当成一个歌手。
+const SINGER_SPLIT_RE = /\s*(?:、|&|,|，|;|；|\bfeat\.?|\bft\.?)\s*/i
+
+const splitSinger = (singer: string) => {
+  const names = new Set<string>()
+  for (const part of singer.split(SINGER_SPLIT_RE)) {
+    const name = part.trim()
+    if (!name) continue
+    // "/" 只在中文歌手串里当分隔符，避免把 AC/DC 这类名字拆成两个歌手
+    if (/[\u4e00-\u9fa5]/.test(name)) {
+      for (const sub of name.split('/')) {
+        const subName = sub.trim()
+        if (subName) names.add(subName)
+      }
+    } else {
+      names.add(name)
+    }
+  }
+  return names
+}
+
 // 复用歌曲搜索结果，按歌手聚合
 const aggregateSingers = (list: LX.Music.MusicInfoOnline[]): SingerItem[] => {
   const map = new Map<string, number>()
   for (const item of list) {
-    for (const part of item.singer.split('/')) {
-      const name = part.trim()
-      if (!name) continue
+    // 同一首歌里重复出现的同名歌手只计一次
+    for (const name of splitSinger(item.singer ?? '')) {
       map.set(name, (map.get(name) ?? 0) + 1)
     }
   }
   return [...map.entries()]
     .map(([name, count]) => ({ name, count }))
-    .sort((a, b) => b.count - a.count)
+    .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
 }
 
 export default forwardRef<SingerListType, SingerListProps>(({ onSingerPress }, ref) => {
