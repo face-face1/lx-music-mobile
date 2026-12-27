@@ -6,6 +6,12 @@ Project versioning adheres to [Semantic Versioning](http://semver.org/).
 Commit convention is based on [Conventional Commits](http://conventionalcommits.org).
 Change log format is based on [Keep a Changelog](http://keepachangelog.com/).
 
+## [1.9.8](https://github.com/face-face1/lx-music-mobile/compare/v1.9.7...v1.9.8) - 2026-12-27
+
+### 修复
+
+- 修复排行榜列表提前显示到底、只加载出一部分歌曲的问题：本地分页重新按每页 30 条对齐，使总页数与实际页数一致
+
 ## [1.9.7](https://github.com/face-face1/lx-music-mobile/compare/v1.9.6...v1.9.7) - 2026-12-27
 
 ### 修复

@@ -63,17 +63,33 @@ const getListLimit = async(source: LX.OnlineSource, bangId: string, page: number
     if (listCache !== cache.get(listKey)) return
     result.list = deduplicationList(result.list.map(m => toNewMusicInfo(m)) as LX.Music.MusicInfoOnline[])
     let p = page
-    sourcePage++
-    // 源每页返回的条数可能少于 LIST_LOAD_LIMIT（如 20 条/页），
-    // 这里按本地页大小切分，不足一页也单独成页，并记录对应的源分页，
-    // 否则请求的页号取不到缓存会抛错，导致整个排行榜只加载出一页
-    do {
-      const chunk = result.list.splice(0, LIST_LOAD_LIMIT)
-      if (!chunk.length) break
+    const tempListKey = `${source}__${bangId}__temp`
+    const tempList = listCache.get(tempListKey) as ListDetailInfo['list'] | undefined
+    if (tempList) {
+      listCache.delete(tempListKey)
       listCache.set(`${source}__${bangId}__${p}`, {
         data: {
           ...result,
-          list: chunk,
+          list: [...tempList, ...result.list.splice(0, LIST_LOAD_LIMIT - tempList.length)],
+          page: p,
+          limit: LIST_LOAD_LIMIT,
+        },
+        sourcePage,
+      })
+      p++
+    }
+    sourcePage++
+    do {
+      if (result.list.length < LIST_LOAD_LIMIT && sourcePage < Math.ceil(result.total / result.limit)) {
+        // 源这一页的尾数不足一页，留到下次和下一页拼接，保证本地每页都是 30 条，
+        // 否则 maxPage 与实际页数对不上，列表会提前显示已经到底
+        listCache.set(tempListKey, result.list.splice(0, LIST_LOAD_LIMIT))
+        break
+      }
+      listCache.set(`${source}__${bangId}__${p}`, {
+        data: {
+          ...result,
+          list: result.list.splice(0, LIST_LOAD_LIMIT),
           page: p,
           limit: LIST_LOAD_LIMIT,
         },
@@ -81,7 +97,21 @@ const getListLimit = async(source: LX.OnlineSource, bangId: string, page: number
       })
       p++
     } while (result.list.length > 0)
-    return (listCache.get(`${source}__${bangId}__${page}`) as PageCache | undefined)?.data ?? {
+    let pageData = listCache.get(`${source}__${bangId}__${page}`) as PageCache | undefined
+    if (!pageData) {
+      // 请求页正好落在被暂存的尾数上（源每页不足 30 条时会发生），
+      // 直接把尾数当作当前页返回，避免调用方拿到 undefined 抛错
+      const rest = listCache.get(tempListKey) as ListDetailInfo['list'] | undefined
+      if (rest?.length) {
+        listCache.delete(tempListKey)
+        pageData = {
+          data: { ...result, list: rest, page, limit: LIST_LOAD_LIMIT },
+          sourcePage,
+        }
+        listCache.set(`${source}__${bangId}__${page}`, pageData)
+      }
+    }
+    return pageData?.data ?? {
       // 请求页超出源数据范围时返回空页，避免调用方拿 undefined 抛错
       list: [],
       total: result.total,
