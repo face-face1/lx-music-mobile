@@ -136,19 +136,28 @@ export const getListDetailAll = async(id: string, isRefresh = false): Promise<LX
     return getListLimit(source, bangId, page)
   }
   const first = await loadData(1)
-  if (!first.total || first.total <= first.list.length) return deduplicationList(first.list)
+  if (!first.list.length) return []
 
-  // 本地页大小固定为 LIST_LOAD_LIMIT，而源每页可能更小，
-  // 因此不能用 total / limit 推算页数，改为一直加载到拿满或遇到空页为止
+  // 不能只依赖源返回的 total 判断是否还有下一页：部分源的 total 与实际条数不一致
+  // （偏小甚至为 0），会导致只加载出一部分歌曲。改为一直往后加载，
+  // 直到遇到空页、或某一页没有新增歌曲（源忽略分页参数）为止
   const list: LX.Music.MusicInfoOnline[] = [...first.list]
+  const ids = new Set(list.map(m => m.id))
   let page = 2
-  while (list.length < first.total && page < 1000) {
+  while (page <= 500) {
     const result = await loadData(page)
     if (!result.list.length) break
-    list.push(...result.list)
+    let added = 0
+    for (const musicInfo of result.list) {
+      if (ids.has(musicInfo.id)) continue
+      ids.add(musicInfo.id)
+      list.push(musicInfo)
+      added++
+    }
+    if (!added) break
     page++
   }
-  return deduplicationList(list)
+  return list
 }
 
 /**
