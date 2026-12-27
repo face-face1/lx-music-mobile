@@ -50,7 +50,6 @@ export const getBoardsList = async(source: LX.OnlineSource) => {
 const getListLimit = async(source: LX.OnlineSource, bangId: string, page: number): Promise<ListDetailInfo> => {
   const listKey = `${source}__${bangId}`
   const prevPageKey = `${source}__${bangId}__${page - 1}`
-  const tempListKey = `${source}__${bangId}__temp`
 
   let listCache = cache.get(listKey)!
   if (!listCache) cache.set(listKey, listCache = new Map<string, PageCache | LX.Music.MusicInfoOnline[]>())
@@ -64,30 +63,17 @@ const getListLimit = async(source: LX.OnlineSource, bangId: string, page: number
     if (listCache !== cache.get(listKey)) return
     result.list = deduplicationList(result.list.map(m => toNewMusicInfo(m)) as LX.Music.MusicInfoOnline[])
     let p = page
-    const tempList = listCache.get(tempListKey) as ListDetailInfo['list']
-    if (tempList) {
-      listCache.delete(tempListKey)
-      listCache.set(`${source}__${bangId}__${p}`, {
-        data: {
-          ...result,
-          list: [...tempList, ...result.list.splice(0, LIST_LOAD_LIMIT - tempList.length)],
-          page: p,
-          limit: LIST_LOAD_LIMIT,
-        },
-        sourcePage,
-      })
-      p++
-    }
     sourcePage++
+    // 源每页返回的条数可能少于 LIST_LOAD_LIMIT（如 20 条/页），
+    // 这里按本地页大小切分，不足一页也单独成页，并记录对应的源分页，
+    // 否则请求的页号取不到缓存会抛错，导致整个排行榜只加载出一页
     do {
-      if (result.list.length < LIST_LOAD_LIMIT && sourcePage < Math.ceil(result.total / result.limit)) {
-        listCache.set(tempListKey, result.list.splice(0, LIST_LOAD_LIMIT))
-        break
-      }
+      const chunk = result.list.splice(0, LIST_LOAD_LIMIT)
+      if (!chunk.length) break
       listCache.set(`${source}__${bangId}__${p}`, {
         data: {
           ...result,
-          list: result.list.splice(0, LIST_LOAD_LIMIT),
+          list: chunk,
           page: p,
           limit: LIST_LOAD_LIMIT,
         },
@@ -95,7 +81,13 @@ const getListLimit = async(source: LX.OnlineSource, bangId: string, page: number
       })
       p++
     } while (result.list.length > 0)
-    return (listCache.get(`${source}__${bangId}__${page}`) as PageCache).data
+    return (listCache.get(`${source}__${bangId}__${page}`) as PageCache | undefined)?.data ?? {
+      // 请求页超出源数据范围时返回空页，避免调用方拿 undefined 抛错
+      list: [],
+      total: result.total,
+      limit: LIST_LOAD_LIMIT,
+      page,
+    }
   }) ?? Promise.reject(new Error('source not found'))
 }
 
@@ -143,18 +135,20 @@ export const getListDetailAll = async(id: string, isRefresh = false): Promise<LX
     if (pageCache) return pageCache.data
     return getListLimit(source, bangId, page)
   }
-  return loadData(1).then(async result => {
-    if (result.total <= result.limit) return result.list
+  const first = await loadData(1)
+  if (!first.total || first.total <= first.list.length) return deduplicationList(first.list)
 
-    let maxPage = Math.ceil(result.total / result.limit)
-    const loadDetail = async(loadPage = 2): Promise<LX.Music.MusicInfoOnline[]> => {
-      return loadPage == maxPage
-        ? loadData(loadPage).then(result => result.list)
-        // eslint-disable-next-line @typescript-eslint/promise-function-async
-        : loadData(loadPage).then(result1 => loadDetail(++loadPage).then(result2 => [...result1.list, ...result2]))
-    }
-    return loadDetail().then(result2 => [...result.list, ...result2])
-  }).then(list => deduplicationList(list))
+  // 本地页大小固定为 LIST_LOAD_LIMIT，而源每页可能更小，
+  // 因此不能用 total / limit 推算页数，改为一直加载到拿满或遇到空页为止
+  const list: LX.Music.MusicInfoOnline[] = [...first.list]
+  let page = 2
+  while (list.length < first.total && page < 1000) {
+    const result = await loadData(page)
+    if (!result.list.length) break
+    list.push(...result.list)
+    page++
+  }
+  return deduplicationList(list)
 }
 
 /**

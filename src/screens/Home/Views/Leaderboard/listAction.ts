@@ -19,8 +19,12 @@ export const handlePlay = async(id: string, list?: LX.Music.MusicInfoOnline[], i
     void playList(LIST_IDS.TEMP, index)
     isPlayingList = true
   }
-  const fullList = await getListDetailAll(id)
-  if (!fullList.length) return
+  const fullList = await getListDetailAll(id).catch((err: any) => {
+    console.log('get full leaderboard list failed', err)
+    return [] as LX.Music.MusicInfoOnline[]
+  })
+  // 拉取完整列表失败或没有更多歌曲时保留当前列表，避免正在播放的列表被清空/截断
+  if (!fullList.length || fullList.length <= (list?.length ?? 0)) return
   if (isPlayingList) {
     if (listState.tempListMeta.id == listId) {
       await setTempList(listId, [...fullList])
